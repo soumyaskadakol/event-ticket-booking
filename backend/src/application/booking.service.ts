@@ -43,44 +43,6 @@ export async function bookTickets(userId: string, eventId: string, tickets: numb
   });
 }
 
-
-        if (updated.count === 0) {
-          throw new ConflictError('Not enough seats available');
-        }
-
-        const totalPrice = calculateTotalPrice(event.ticketPrice, tickets);
-
-        return tx.booking.create({
-          data: {
-            userId,
-            eventId,
-            tickets,
-            totalPrice,
-            status: 'confirmed',
-          },
-          include: { event: true },
-        });
-      });
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      const msg = (err as Error)?.message || '';
-      const isLockError =
-        code === 'P2034' ||
-        code === 'P1008' ||
-        code === 'P2028' ||
-     
-        msg.includes('SQLITE_BUSY') ||
-        msg.includes('database is locked') ||
-        msg.includes('Transaction failed');
-      if (isLockError && attempt < 5) {
-        await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
-        continue;
-      }
-      throw err;
-    }
-  }
-}
-
 export async function addSeatsToEvent(eventId: string, seats: number) {
   if (!Number.isInteger(seats) || seats < 1) {
     throw new BadRequestError('Seats must be a whole number of at least 1');
