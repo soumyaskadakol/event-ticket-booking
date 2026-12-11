@@ -7,42 +7,60 @@ export async function bookTickets(userId: string, eventId: string, tickets: numb
     throw new BadRequestError('Tickets must be a whole number of at least 1');
   }
 
-  return prisma.$transaction(async (tx) => {
-    const event = await tx.event.findUnique({ where: { id: eventId } });
-    if (!event) {
-      throw new NotFoundError('Event not found');
-    }
-
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      validateBookingRequest(tickets, event.seatsAvailable, event.dateTime);
-    } catch (err) {
-      const msg = (err as Error).message;
-      if (msg.includes('Not enough seats')) throw new ConflictError(msg);
-      throw new BadRequestError(msg);
+      return await prisma.$transaction(async (tx) => {
+        const event = await tx.event.findUnique({ where: { id: eventId } });
+        if (!event) {
+          throw new NotFoundError('Event not found');
+        }
+
+        try {
+          validateBookingRequest(tickets, event.seatsAvailable, event.dateTime);
+        } catch (err) {
+          const msg = (err as Error).message;
+          if (msg.includes('Not enough seats')) throw new ConflictError(msg);
+          throw new BadRequestError(msg);
+        }
+
+        const updated = await tx.event.updateMany({
+          where: { id: eventId, seatsAvailable: { gte: tickets } },
+          data: { seatsAvailable: { decrement: tickets } },
+        });
+
+        if (updated.count === 0) {
+          throw new ConflictError('Not enough seats available');
+        }
+
+        const totalPrice = calculateTotalPrice(event.ticketPrice, tickets);
+
+        return tx.booking.create({
+          data: {
+            userId,
+            eventId,
+            tickets,
+            totalPrice,
+            status: 'confirmed',
+          },
+          include: { event: true },
+        });
+      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      const msg = (err as Error)?.message || '';
+      const isLockError =
+        code === 'P2034' ||
+        code === 'P2028' ||
+        msg.includes('SQLITE_BUSY') ||
+        msg.includes('database is locked') ||
+        msg.includes('Transaction failed');
+      if (isLockError && attempt < 5) {
+        await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+        continue;
+      }
+      throw err;
     }
-
-    const updated = await tx.event.updateMany({
-      where: { id: eventId, seatsAvailable: { gte: tickets } },
-      data: { seatsAvailable: { decrement: tickets } },
-    });
-
-    if (updated.count === 0) {
-      throw new ConflictError('Not enough seats available');
-    }
-
-    const totalPrice = calculateTotalPrice(event.ticketPrice, tickets);
-
-    return tx.booking.create({
-      data: {
-        userId,
-        eventId,
-        tickets,
-        totalPrice,
-        status: 'confirmed',
-      },
-      include: { event: true },
-    });
-  });
+  }
 }
 
 export async function addSeatsToEvent(eventId: string, seats: number) {
