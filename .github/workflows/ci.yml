@@ -21,7 +21,7 @@ jobs:
       - run: npx prisma migrate deploy
         env:
           DATABASE_URL: "file:./ci.db"
-      - run: npm test
+      - run: npm test -- --runInBand
         env:
           DATABASE_URL: "file:./ci.db"
           JWT_SECRET: "ci-test-secret"
