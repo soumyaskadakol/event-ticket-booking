@@ -50,7 +50,9 @@ export async function bookTickets(userId: string, eventId: string, tickets: numb
       const msg = (err as Error)?.message || '';
       const isLockError =
         code === 'P2034' ||
+        code === 'P1008' ||
         code === 'P2028' ||
+     
         msg.includes('SQLITE_BUSY') ||
         msg.includes('database is locked') ||
         msg.includes('Transaction failed');
