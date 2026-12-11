@@ -7,26 +7,42 @@ export async function bookTickets(userId: string, eventId: string, tickets: numb
     throw new BadRequestError('Tickets must be a whole number of at least 1');
   }
 
-  for (let attempt = 0; attempt < 6; attempt++) {
-    try {
-      return await prisma.$transaction(async (tx) => {
-        const event = await tx.event.findUnique({ where: { id: eventId } });
-        if (!event) {
-          throw new NotFoundError('Event not found');
-        }
+  const event = await prisma.event.findUnique({ where: { id: eventId } });
+  if (!event) {
+    throw new NotFoundError('Event not found');
+  }
 
-        try {
-          validateBookingRequest(tickets, event.seatsAvailable, event.dateTime);
-        } catch (err) {
-          const msg = (err as Error).message;
-          if (msg.includes('Not enough seats')) throw new ConflictError(msg);
-          throw new BadRequestError(msg);
-        }
+  try {
+    validateBookingRequest(tickets, event.seatsAvailable, event.dateTime);
+  } catch (err) {
+    const msg = (err as Error).message;
+    if (msg.includes('Not enough seats')) throw new ConflictError(msg);
+    throw new BadRequestError(msg);
+  }
 
-        const updated = await tx.event.updateMany({
-          where: { id: eventId, seatsAvailable: { gte: tickets } },
-          data: { seatsAvailable: { decrement: tickets } },
-        });
+  const updated = await prisma.event.updateMany({
+    where: { id: eventId, seatsAvailable: { gte: tickets } },
+    data: { seatsAvailable: { decrement: tickets } },
+  });
+
+  if (updated.count === 0) {
+    throw new ConflictError('Not enough seats available');
+  }
+
+  const totalPrice = calculateTotalPrice(event.ticketPrice, tickets);
+
+  return prisma.booking.create({
+    data: {
+      userId,
+      eventId,
+      tickets,
+      totalPrice,
+      status: 'confirmed',
+    },
+    include: { event: true },
+  });
+}
+
 
         if (updated.count === 0) {
           throw new ConflictError('Not enough seats available');
